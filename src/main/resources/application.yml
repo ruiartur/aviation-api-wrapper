@@ -5,6 +5,12 @@ spring:
 server:
   port: 8080
 
+aviation:
+  upstream:
+    base-url: https://aviationweather.gov
+    connect-timeout: 2s
+    read-timeout: 3s
+
 management:
   endpoints:
     web:
