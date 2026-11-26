@@ -1,0 +1,6 @@
+target/
+.git/
+.claude/
+STUDY_NOTES.md
+*.pdf
+SKILL.md
