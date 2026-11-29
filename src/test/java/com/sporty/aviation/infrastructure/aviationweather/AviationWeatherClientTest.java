@@ -89,6 +89,39 @@ class AviationWeatherClientTest {
     }
 
     @Test
+    void shouldExposeRetryAfterWhenUpstreamReturns429WithHeader() {
+        wireMock.stubFor(get(urlPathEqualTo("/api/data/airport"))
+                .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "30")));
+
+        assertThatThrownBy(() -> client.findByIcao(IcaoCode.of("KJFK")))
+                .isInstanceOf(UpstreamServiceException.class)
+                .extracting(e -> ((UpstreamServiceException) e).getRetryAfter())
+                .isEqualTo(Optional.of(Duration.ofSeconds(30)));
+    }
+
+    @Test
+    void shouldThrowInvalidResponseWhenUpstreamReturnsNon429ClientError() {
+        wireMock.stubFor(get(urlPathEqualTo("/api/data/airport"))
+                .willReturn(aResponse().withStatus(400)));
+
+        assertThatThrownBy(() -> client.findByIcao(IcaoCode.of("KJFK")))
+                .isInstanceOf(UpstreamServiceException.class)
+                .extracting(e -> ((UpstreamServiceException) e).getReason())
+                .isEqualTo(UpstreamServiceException.Reason.INVALID_RESPONSE);
+    }
+
+    @Test
+    void shouldThrowInvalidResponseWhenUpstreamBodyIsMalformed() {
+        wireMock.stubFor(get(urlPathEqualTo("/api/data/airport"))
+                .willReturn(okJson("{\"unexpected\": \"shape\"")));
+
+        assertThatThrownBy(() -> client.findByIcao(IcaoCode.of("KJFK")))
+                .isInstanceOf(UpstreamServiceException.class)
+                .extracting(e -> ((UpstreamServiceException) e).getReason())
+                .isEqualTo(UpstreamServiceException.Reason.INVALID_RESPONSE);
+    }
+
+    @Test
     void shouldThrowUnavailableWhenUpstreamReturns503() {
         wireMock.stubFor(get(urlPathEqualTo("/api/data/airport"))
                 .willReturn(serverError().withStatus(503)));

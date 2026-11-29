@@ -3,3 +3,8 @@ target/
 *.iml
 .DS_Store
 STUDY_NOTES.md
+
+# Local tooling and assignment material (not part of the deliverable)
+.claude/
+SKILL.md
+*.pdf

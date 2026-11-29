@@ -8,7 +8,9 @@ Use Spring Boot's native **RFC 9457 `ProblemDetail`** (`application/problem+json
 - `400 Bad Request` (`Invalid ICAO code`): malformed ICAO input rejected at the boundary.
 - `404 Not Found` (`Airport not found`): valid ICAO code that does not exist upstream (`204 No Content` from `aviationweather.gov`).
 - `502 Bad Gateway` (`Upstream service unavailable`): upstream `5xx` or connection/I/O error.
-- `503 Service Unavailable` (`Upstream rate limit exceeded`): upstream `429` rate limit.
+- `502 Bad Gateway` (`Invalid upstream response`): upstream `4xx` other than `429`, or a body that cannot be parsed.
+- `503 Service Unavailable` (`Upstream rate limit exceeded`): upstream `429` rate limit, with the upstream `Retry-After` passed on when present.
+- `503 Service Unavailable` (`Upstream temporarily disabled`): circuit breaker open, with `Retry-After` set to the open-state wait.
 - `504 Gateway Timeout` (`Upstream timeout`): upstream exceeded `readTimeout`.
 - `500 Internal Server Error` (`Internal server error`): generic fallback without internal details.
 

@@ -5,11 +5,14 @@ import com.sporty.aviation.domain.InvalidIcaoCodeException;
 import com.sporty.aviation.domain.UpstreamServiceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.time.Duration;
 import java.time.Instant;
 
 @RestControllerAdvice
@@ -28,15 +31,27 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(UpstreamServiceException.class)
-    ProblemDetail handleUpstreamError(UpstreamServiceException ex) {
-        return switch (ex.getReason()) {
+    ResponseEntity<ProblemDetail> handleUpstreamError(UpstreamServiceException ex) {
+        ProblemDetail body = switch (ex.getReason()) {
             case TIMEOUT -> problem(HttpStatus.GATEWAY_TIMEOUT, "Upstream timeout",
                     "The aviation data provider did not respond in time");
             case RATE_LIMITED -> problem(HttpStatus.SERVICE_UNAVAILABLE, "Upstream rate limit exceeded",
                     "The aviation data provider is temporarily rate-limiting requests; please retry later");
             case UNAVAILABLE -> problem(HttpStatus.BAD_GATEWAY, "Upstream service unavailable",
                     "The aviation data provider is currently unavailable");
+            case INVALID_RESPONSE -> problem(HttpStatus.BAD_GATEWAY, "Invalid upstream response",
+                    "The aviation data provider returned a response that could not be processed");
+            case CIRCUIT_OPEN -> problem(HttpStatus.SERVICE_UNAVAILABLE, "Upstream temporarily disabled",
+                    "Calls to the aviation data provider are paused after repeated failures; please retry later");
         };
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(body.getStatus());
+        ex.getRetryAfter().ifPresent(delay ->
+                response.header(HttpHeaders.RETRY_AFTER, String.valueOf(toWholeSecondsRoundedUp(delay))));
+        return response.body(body);
+    }
+
+    private static long toWholeSecondsRoundedUp(Duration delay) {
+        return Math.max(1, (delay.toMillis() + 999) / 1000);
     }
 
     @ExceptionHandler(Exception.class)

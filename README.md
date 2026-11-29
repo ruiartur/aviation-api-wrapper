@@ -86,7 +86,7 @@ The service follows a clean, stateless layered architecture without overengineer
 
 - **`api`** (`AirportController`, `AirportResponse`, `GlobalExceptionHandler`): HTTP boundary, canonical `IcaoCode` parsing, and RFC 9457 `ProblemDetail` error mapping.
 - **`domain`** (`Airport`, `Runway`, `IcaoCode`, `AirportProvider`, domain exceptions): Immutable domain model and single provider interface (`AirportProvider`) decoupling business logic from any specific upstream API.
-- **`service`** (`AirportService`, `ResilientAirportGateway`): Coordinates in-memory Caffeine caching (`@Cacheable`) outside Resilience4j `@Retry` (exponential backoff + jitter) and `@CircuitBreaker` (with fast-fail fallback).
+- **`service`** (`AirportService`, `ResilientAirportGateway`, `TransientUpstreamFailure`): Coordinates in-memory Caffeine caching (`@Cacheable`) outside Resilience4j `@Retry` (exponential backoff + jitter, transient failures only) and `@CircuitBreaker` (fast-fail when open).
 - **`infrastructure.aviationweather`** (`AviationWeatherClient`, `AviationWeatherMapper`, `AviationWeatherProperties`): `RestClient` integration with explicit connect/read timeouts (`2s`/`3s`) and anti-corruption mapping.
 
 ### Architecture Decision Records (ADRs)
@@ -107,11 +107,13 @@ All error responses use **RFC 9457 `ProblemDetail`** (`application/problem+json`
 
 | Scenario | HTTP Status | `title` | Upstream Retried? |
 |---|---|---|---|
-| Invalid ICAO (not 4 ASCII letters) | `400 Bad Request` | `Invalid ICAO code` | No |
+| Invalid ICAO (not 4 ASCII letters) | `400 Bad Request` | `Invalid ICAO code` | No (upstream never called) |
 | Unknown ICAO (upstream `204 No Content`) | `404 Not Found` | `Airport not found` | No |
-| Upstream `5xx` / I/O error / open circuit | `502 Bad Gateway` | `Upstream service unavailable` | Yes (except open circuit) |
-| Upstream rate limit (`429`) | `503 Service Unavailable` | `Upstream rate limit exceeded` | Yes (with backoff + jitter) |
-| Upstream read/connect timeout | `504 Gateway Timeout` | `Upstream timeout` | Yes (with backoff + jitter) |
+| Upstream `5xx` / I/O error | `502 Bad Gateway` | `Upstream service unavailable` | Yes (exponential backoff + jitter) |
+| Upstream read/connect timeout | `504 Gateway Timeout` | `Upstream timeout` | Yes (exponential backoff + jitter) |
+| Upstream other `4xx` / unreadable body (schema change) | `502 Bad Gateway` | `Invalid upstream response` | No (same answer every time) |
+| Upstream rate limit (`429`) | `503 Service Unavailable` + upstream `Retry-After` | `Upstream rate limit exceeded` | No (retrying would worsen throttling) |
+| Circuit breaker open | `503 Service Unavailable` + `Retry-After` (open-state wait) | `Upstream temporarily disabled` | No (upstream not called) |
 | Unexpected internal error | `500 Internal Server Error` | `Internal server error` | No |
 
 ---
@@ -123,6 +125,11 @@ All error responses use **RFC 9457 `ProblemDetail`** (`application/problem+json`
 - No authentication, user management, or persistence is required.
 
 ---
+
+## Known Limitations
+- **No total request deadline:** the read timeout applies per socket read, so the worst case for an uncached lookup is roughly 3 × (2s + 3s) + backoff. A Resilience4j `TimeLimiter` or an overall time budget would cap it.
+- **No stale-data fallback:** an uncached airport fails fast while the upstream is down instead of serving older data (see ADR-0004).
+- **`Retry-After` from the upstream is honoured only in delta-seconds form**; an HTTP-date value is ignored.
 
 ## Next Steps (Production Readiness)
 - **Distributed Cache:** Swap Caffeine for Redis via Spring `CacheManager` when scaling horizontally across multiple replicas.

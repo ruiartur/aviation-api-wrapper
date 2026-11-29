@@ -144,17 +144,45 @@ class AirportControllerIntegrationTest {
     }
 
     @Test
-    void shouldReturn503WhenUpstreamReturns429RateLimit() {
+    void shouldReturn503WithRetryAfterAndNotRetryWhenUpstreamReturns429RateLimit() {
         wireMock.stubFor(get(urlPathEqualTo("/api/data/airport"))
                 .withQueryParam("ids", equalTo("SBGR"))
-                .willReturn(aResponse().withStatus(429)));
+                .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "30")));
 
         ResponseEntity<ProblemDetail> response = restTemplate.getForEntity("/api/v1/airports/SBGR", ProblemDetail.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("30");
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getTitle()).isEqualTo("Upstream rate limit exceeded");
-        wireMock.verify(2, getRequestedFor(urlPathEqualTo("/api/data/airport")));
+        wireMock.verify(1, getRequestedFor(urlPathEqualTo("/api/data/airport")));
+    }
+
+    @Test
+    void shouldReturn502WithoutRetryWhenUpstreamBodyIsMalformed() {
+        wireMock.stubFor(get(urlPathEqualTo("/api/data/airport"))
+                .withQueryParam("ids", equalTo("EDDF"))
+                .willReturn(okJson("<html>not json</html>")));
+
+        ResponseEntity<ProblemDetail> response = restTemplate.getForEntity("/api/v1/airports/EDDF", ProblemDetail.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getTitle()).isEqualTo("Invalid upstream response");
+        wireMock.verify(1, getRequestedFor(urlPathEqualTo("/api/data/airport")));
+    }
+
+    @Test
+    void shouldReturn503WithoutCallingUpstreamWhenCircuitIsOpen() {
+        circuitBreakerRegistry.circuitBreaker("aviationWeather").transitionToOpenState();
+
+        ResponseEntity<ProblemDetail> response = restTemplate.getForEntity("/api/v1/airports/KLAX", ProblemDetail.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isNotNull();
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getTitle()).isEqualTo("Upstream temporarily disabled");
+        wireMock.verify(0, getRequestedFor(anyUrl()));
     }
 
     @Test

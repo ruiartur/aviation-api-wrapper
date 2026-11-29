@@ -4,6 +4,7 @@ spring:
 
 server:
   port: 8080
+  shutdown: graceful
 
 aviation:
   upstream:
@@ -21,11 +22,8 @@ resilience4j:
         exponential-backoff-multiplier: 2
         enable-randomized-wait: true
         randomized-wait-factor: 0.5
-        retry-exceptions:
-          - com.sporty.aviation.domain.UpstreamServiceException
-        ignore-exceptions:
-          - com.sporty.aviation.domain.AirportNotFoundException
-          - com.sporty.aviation.domain.InvalidIcaoCodeException
+        # Retries only TIMEOUT / UNAVAILABLE; never 404, 429, unreadable responses or an open circuit.
+        retry-exception-predicate: com.sporty.aviation.service.TransientUpstreamFailure
   circuitbreaker:
     instances:
       aviationWeather:
@@ -49,7 +47,8 @@ management:
         include: health,metrics
   endpoint:
     health:
-      show-details: when_authorized
+      # No Spring Security here, so "when_authorized" would never show the circuit breaker state.
+      show-details: always
   health:
     circuitbreakers:
       enabled: true

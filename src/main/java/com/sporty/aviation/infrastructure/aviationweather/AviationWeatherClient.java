@@ -7,14 +7,17 @@ import com.sporty.aviation.domain.UpstreamServiceException;
 import com.sporty.aviation.domain.UpstreamServiceException.Reason;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -55,6 +58,11 @@ public class AviationWeatherClient implements AirportProvider {
             throw translateHttpException(icaoCode, ex);
         } catch (ResourceAccessException ex) {
             throw translateNetworkException(icaoCode, ex);
+        } catch (RestClientException ex) {
+            // Anything else from RestClient is a body we could not read (schema change, HTML error page...).
+            log.warn("Upstream returned an unreadable response for ICAO={}: {}", icaoCode, ex.getMessage());
+            throw new UpstreamServiceException(Reason.INVALID_RESPONSE,
+                    "AviationWeather API returned an unreadable response", ex);
         }
     }
 
@@ -63,11 +71,32 @@ public class AviationWeatherClient implements AirportProvider {
         if (status == HttpStatus.TOO_MANY_REQUESTS.value()) {
             log.warn("Upstream rate-limited request for ICAO={}", icaoCode);
             return new UpstreamServiceException(Reason.RATE_LIMITED,
-                    "AviationWeather API rate limit exceeded", ex);
+                    "AviationWeather API rate limit exceeded", ex, parseRetryAfterSeconds(ex));
+        }
+        if (ex.getStatusCode().is4xxClientError()) {
+            log.warn("Upstream rejected request status={} for ICAO={}", status, icaoCode);
+            return new UpstreamServiceException(Reason.INVALID_RESPONSE,
+                    "AviationWeather API rejected the request with HTTP " + status, ex);
         }
         log.warn("Upstream HTTP error status={} for ICAO={}", status, icaoCode);
         return new UpstreamServiceException(Reason.UNAVAILABLE,
                 "AviationWeather API returned HTTP " + status, ex);
+    }
+
+    /** Only the delta-seconds form of Retry-After is honoured; an HTTP-date is ignored. */
+    private Duration parseRetryAfterSeconds(HttpStatusCodeException ex) {
+        String header = ex.getResponseHeaders() == null
+                ? null
+                : ex.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+        if (header == null) {
+            return null;
+        }
+        try {
+            long seconds = Long.parseLong(header.trim());
+            return seconds > 0 ? Duration.ofSeconds(seconds) : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private UpstreamServiceException translateNetworkException(IcaoCode icaoCode, ResourceAccessException ex) {
