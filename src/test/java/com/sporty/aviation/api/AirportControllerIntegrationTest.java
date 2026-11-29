@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.cache.CacheManager;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -112,6 +113,23 @@ class AirportControllerIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getTitle()).isEqualTo("Invalid ICAO code");
+        wireMock.verify(0, getRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void shouldReturn404ForUnknownPathInsteadOf500() {
+        ResponseEntity<ProblemDetail> response = restTemplate.getForEntity("/", ProblemDetail.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        wireMock.verify(0, getRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void shouldReturn405ForUnsupportedHttpMethodInsteadOf500() {
+        ResponseEntity<ProblemDetail> response = restTemplate.exchange(
+                "/api/v1/airports/KJFK", HttpMethod.POST, null, ProblemDetail.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
         wireMock.verify(0, getRequestedFor(anyUrl()));
     }
 

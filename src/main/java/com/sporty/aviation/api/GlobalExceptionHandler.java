@@ -11,12 +11,20 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import java.time.Duration;
 import java.time.Instant;
 
+/**
+ * Maps exceptions to RFC 9457 ProblemDetail responses.
+ * <p>
+ * Extends {@link ResponseEntityExceptionHandler} so standard Spring MVC failures (unknown path, wrong
+ * HTTP method, unacceptable media type...) keep their proper 4xx status instead of falling into the
+ * catch-all 500 handler below.
+ */
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 

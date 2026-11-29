@@ -108,6 +108,8 @@ All error responses use **RFC 9457 `ProblemDetail`** (`application/problem+json`
 | Scenario | HTTP Status | `title` | Upstream Retried? |
 |---|---|---|---|
 | Invalid ICAO (not 4 ASCII letters) | `400 Bad Request` | `Invalid ICAO code` | No (upstream never called) |
+| Unknown path (e.g. `/`) | `404 Not Found` | `Not Found` | No (upstream never called) |
+| Unsupported HTTP method (e.g. `POST`) | `405 Method Not Allowed` | `Method Not Allowed` | No (upstream never called) |
 | Unknown ICAO (upstream `204 No Content`) | `404 Not Found` | `Airport not found` | No |
 | Upstream `5xx` / I/O error | `502 Bad Gateway` | `Upstream service unavailable` | Yes (exponential backoff + jitter) |
 | Upstream read/connect timeout | `504 Gateway Timeout` | `Upstream timeout` | Yes (exponential backoff + jitter) |
