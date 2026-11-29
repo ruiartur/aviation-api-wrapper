@@ -14,13 +14,29 @@ A resilient, stateless **Java 21 + Spring Boot 3.4** microservice that wraps the
 ```bash
 mvn spring-boot:run
 ```
-The service starts on `http://localhost:8080`.
 
 ### Run with Docker
 ```bash
 docker build -t aviation-api-wrapper .
 docker run --rm -p 8080:8080 aviation-api-wrapper
 ```
+
+### Try it
+Either way, the service listens on port `8080`. It is a JSON API with no web page, so the root
+(`http://localhost:8080/`) answers `404 Not Found`. Call the airport endpoint instead:
+
+```bash
+curl -sS http://localhost:8080/api/v1/airports/KJFK
+```
+
+Or open http://localhost:8080/api/v1/airports/KJFK in a browser. More examples are in
+[API Usage](#api-usage-curl-examples).
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/airports/{icao}` | Airport details by 4-letter ICAO code (e.g. `KJFK`, `SBGR`, `EGLL`) |
+| `GET /actuator/health` | Liveness, including the upstream circuit-breaker state |
+| `GET /actuator/metrics` | Micrometer metrics (HTTP, cache, retry, circuit breaker) |
 
 ---
 
